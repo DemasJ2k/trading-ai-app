@@ -53,84 +53,103 @@ enum ENUM_STOP_RULE
 //====================================================================
 //  INPUTS
 //====================================================================
-input group "════ EXECUTION (directive D5) ════"
-input bool   InpExecute            = false;   // Execute: false = SHADOW MODE (journal only)
-input long   InpMagic              = 810001;  // Magic number (spec s20 system.yaml)
-input int    InpSlippagePoints     = 20;      // Max slippage, points
-input string InpComment            = "S1";    // Order comment prefix
+//====================================================================
+//  INPUTS  —  deliberately small.
+//
+//  Everything the book FIXES is a constant below, not an input. Ch.7's
+//  thresholds are rules, not tuning knobs; exposing them as inputs is
+//  how "setup drift" (spec s19) gets into a system. What remains here
+//  is what genuinely varies: your account, your broker, your symbol,
+//  and the two filters you may consciously choose to switch off.
+//====================================================================
+input group "──────── MODE ────────"
+input bool   InpExecute          = false;   // Execute live: false = SHADOW MODE (journal only)
+input long   InpMagic            = 810001;  // Magic number
+input double InpRiskPercent      = 0.5;     // Risk % per trade (0.5 learning, 1.0 hard max)
 
-input group "════ RISK (Ch.5 house rules) ════"
-input double InpRiskPercent        = 0.5;     // Risk % per trade (0.5 learning, 1.0 hard max)
-input double InpMaxRiskPercent     = 1.0;     // Absolute ceiling, never exceeded
-input double InpDailyStopR         = 2.0;     // Daily stop: -xR across ALL symbols
-input int    InpDailyStopLosses    = 2;       // Daily stop: x losses across ALL symbols
-input double InpMaxOpenRiskR       = 3.0;     // Max simultaneous open risk, in R
-input bool   InpHalveInCrossover   = true;    // Halve risk during DST crossover weeks
-input int    InpMaxTradesSession   = 3;       // Ch.7 rule 11: max S1 trades per session
-input int    InpMaxConsecLosses    = 2;       // Ch.7 rule 11: consecutive losses per symbol
+input group "──────── FILTERS (switching these off is a RULE CHANGE) ────────"
+input bool   InpUseNewsFilter    = true;    // Gate 1: block around red-folder news
+input bool   InpUseSessionFilter = true;    // Gate 2: Asia block only + 16:45 hard flat
+input int    InpBrokerGMTOffset  = 2;       // Your broker's GMT offset (2 or 3 typically)
 
-input group "════ GATE 1 - news (MT5 calendar) ════"
-input bool   InpNewsGateEnabled    = true;    // Gate 1 active (disabling it is a rule change)
-input int    InpNewsWindowMinutes  = 15;      // Block +/- x minutes around red-folder events
-input string InpNewsCurrencies     = "USD";   // Comma-separated; empty = derive from symbol
-input bool   InpTesterAssumeNewsClear = false; // BACKTEST ONLY: pass gate 1 when the tester has no calendar
+input group "──────── PER-SYMBOL ────────"
+input ENUM_VWAP_ANCHOR InpVWAPAnchor = ANCHOR_BROKER_DAY; // Indices: broker-day. Gold/crypto: Sydney-fixed
+input int    InpAnchorSydneyHour = 10;      // Anchor hour if Sydney-fixed (gold, crypto)
+input double InpMaxSpreadATRMult = 0.15;    // Reject if spread > x*ATR (0.15 index/gold, 0.25 crypto)
 
-input group "════ GATE 2 - session (Sydney clock, Ch.15) ════"
-input int    InpAsiaStartHour      = 11;      // Asia block start hour (Sydney)
-input int    InpAsiaStartMin       = 30;      // Asia block start minute
-input int    InpAsiaEndHour        = 16;      // Asia block end hour - no new entries after
-input int    InpAsiaEndMin         = 30;      // Asia block end minute
-input int    InpHardFlatHour       = 16;      // Hard flat hour (Sydney) - unconditional
-input int    InpHardFlatMin        = 45;      // Hard flat minute
-input bool   InpUseGMTForSydney    = true;    // Derive Sydney from TimeGMT (false = manual offset)
-input int    InpServerToSydneyHrs  = 0;       // Manual: Sydney = server time + x hours
+input group "──────── VARIANT UNDER TEST ────────"
+input ENUM_STOP_RULE InpStopRule = STOP_BOOK_FURTHER;  // Book Ch.7 r7 FURTHER, or spec's literal max()
 
-input group "════ GATE 3 - regime (Ch.3 card) ════"
-input double InpADX15Max           = 20.0;    // M15 ADX below this = range vote
-input double InpCHOP15Min          = 61.8;    // M15 CHOP above this = chop vote
-input double InpADX5Max            = 25.0;    // M5 ADX must be below this
-input int    InpADXRiseLookback    = 3;       // Bars back for the rising-steeply test
-input double InpADXRiseThreshold   = 3.0;     // Veto if ADX[t] > ADX[t-n] + this
-input int    InpMinBarsForADX      = 100;     // Warm-up: ADX needs this many closed bars
+input group "──────── DIAGNOSTICS ────────"
+input bool   InpJournalEnabled   = true;    // CSV row per bar per direction (directive D7)
+input bool   InpVerboseLog       = true;    // Print the blocking gate when it changes
+input string InpTelegramToken    = "";      // Optional. Empty = notifications off
+input string InpTelegramChatID   = "";      // Optional
 
-input group "════ GATE 4 - band walk (MOST OFTEN SKIPPED) ════"
-input int    InpBandWalkLookback   = 6;       // Bars examined
-input int    InpBandWalkMaxOutside = 2;       // 3+ closes outside = band walk = veto
+//====================================================================
+//  BOOK CONSTANTS  —  these are RULES. Do not turn them into inputs.
+//  Every value is traceable to a chapter or to the build spec.
+//====================================================================
+// Execution
+const int    S1_SLIPPAGE_POINTS   = 20;
+const string S1_COMMENT           = "S1";
 
-input group "════ GATE 5/6 - stretch and rejection ════"
-input double InpBandMultiplier     = 2.0;     // The stretch band (SD multiple)
-input double InpRunnerBandMult     = 1.0;     // Runner target band (opposite 1SD)
-input double InpPinWickBodyRatio   = 2.0;     // Pin bar: wick >= x * body
-input double InpPinClosePosition   = 0.66;    // Pin bar: close within top/bottom x of range
-input ENUM_VWAP_ANCHOR InpVWAPAnchor = ANCHOR_BROKER_DAY;  // Session anchor type
-input int    InpAnchorSydneyHour   = 10;      // Fixed anchor hour (Sydney) if selected
+// Ch.5 house rules
+const double S1_MAX_RISK_PCT      = 1.0;    // 1% maximum, ever
+const double S1_DAILY_STOP_R      = 2.0;    // -2R across ALL symbols
+const int    S1_DAILY_STOP_LOSSES = 2;      // or two losses, whichever first
+const double S1_MAX_OPEN_RISK_R   = 3.0;    // Ch.15: 3R simultaneous open risk
+const bool   S1_HALVE_IN_CROSSOVER= true;   // Ch.15 r5: DST crossover weeks
 
-input group "════ GATE 7 - volume (MOST OFTEN SKIPPED) ════"
-input int    InpVolMAPeriod        = 20;      // Volume MA period
-input double InpMaxRVOL            = 1.2;     // Veto if trigger RVOL exceeds this
+// Ch.7 rule 11 frequency guardrails
+const int    S1_MAX_TRADES_BLOCK  = 3;      // per Asia block (per day when 24/5)
+const int    S1_MAX_CONSEC_LOSSES = 2;      // per symbol
 
-input group "════ GATE 8 - stop validity ════"
-input ENUM_STOP_RULE InpStopRule   = STOP_BOOK_FURTHER;  // Book FURTHER vs spec max()
-input int    InpATRPeriod          = 14;      // ATR period
-input double InpBandOffsetATR      = 0.3;     // Stop this x ATR outside the band
-input double InpMinStopATR         = 0.8;     // Stop must be >= this x ATR
-input double InpMaxSpreadATRMult   = 0.15;    // Fail if spread > this x ATR (0.25 for crypto)
-input int    InpMinBarsForATR      = 50;      // Warm-up for ATR
+// Gate 1 - news
+const int    S1_NEWS_WINDOW_MIN   = 15;     // +/- minutes around a red-folder event
 
-input group "════ MANAGEMENT (Ch.7 rules 8-10) ════"
-input double InpTP1Fraction        = 0.75;    // Fraction closed at VWAP (TP1)
-input bool   InpBreakevenAfterTP1  = true;    // Stop to entry once TP1 fills
-input int    InpRunnerStallBars    = 6;       // Close runner if stalled at VWAP x bars
-input int    InpTimeStopBars       = 10;      // Exit if VWAP not reached in x bars
+// Gate 2 - Sydney session (Ch.15)
+const int    S1_ASIA_START_MIN    = 11*60+30;   // 11:30
+const int    S1_ASIA_END_MIN      = 16*60+30;   // 16:30, no new entries after
+const int    S1_HARD_FLAT_MIN     = 16*60+45;   // 16:45, unconditional
 
-input group "════ JOURNAL / NOTIFY (D7, Ch.16) ════"
-input bool   InpJournalEnabled     = true;    // Write an evaluation row for EVERY bar
-input bool   InpJournalNoTrades    = true;    // D7: include no-trade evaluations
-input string InpJournalDir         = "S1_Journal";  // Under MQL5/Files/
-input bool   InpTelegramEnabled    = false;   // Requires WebRequest URL whitelisting
-input string InpTelegramToken      = "";      // Bot token
-input string InpTelegramChatID     = "";      // Chat id
-input bool   InpVerboseLog         = true;    // Print gate outcomes to the Experts log
+// Gate 3 - Ch.3 regime card
+const double S1_ADX15_MAX         = 20.0;
+const double S1_CHOP15_MIN        = 61.8;
+const double S1_ADX5_MAX          = 25.0;
+const int    S1_ADX_RISE_LOOKBACK = 3;
+const double S1_ADX_RISE_THRESH   = 3.0;
+const int    S1_MIN_BARS_ADX      = 100;    // spec s7.2 warm-up
+
+// Gate 4 - band walk
+const int    S1_BANDWALK_LOOKBACK = 6;
+const int    S1_BANDWALK_MAX_OUT  = 2;      // 3+ closes outside = veto
+
+// Gates 5/6 - stretch and rejection
+const double S1_BAND_MULT         = 2.0;    // the stretch band
+const double S1_RUNNER_BAND_MULT  = 1.0;    // runner target
+const double S1_PIN_WICK_RATIO    = 2.0;
+const double S1_PIN_CLOSE_POS     = 0.66;
+
+// Gate 7 - volume
+const int    S1_VOL_MA_PERIOD     = 20;
+const double S1_MAX_RVOL          = 1.2;
+
+// Gate 8 - stop
+const int    S1_ATR_PERIOD        = 14;
+const double S1_BAND_OFFSET_ATR   = 0.3;
+const double S1_MIN_STOP_ATR      = 0.8;
+const int    S1_MIN_BARS_ATR      = 50;
+
+// Management - Ch.7 rules 8-10
+const double S1_TP1_FRACTION      = 0.75;
+const bool   S1_BREAKEVEN_AFTER   = true;
+const int    S1_RUNNER_STALL_BARS = 6;
+const int    S1_TIME_STOP_BARS    = 10;
+
+// Journal
+const string S1_JOURNAL_DIR       = "S1_Journal";
+const bool   S1_JOURNAL_NO_TRADES = true;   // D7: log no-trades too
 
 //====================================================================
 //  TYPES
@@ -242,13 +261,13 @@ void GVSet(const string name, const double v)
 int OnInit()
 {
    trade.SetExpertMagicNumber(InpMagic);
-   trade.SetDeviationInPoints(InpSlippagePoints);
+   trade.SetDeviationInPoints(S1_SLIPPAGE_POINTS);
    trade.SetTypeFillingBySymbol(_Symbol);
 
    //--- indicator handles
    hADX5  = iADX(_Symbol, PERIOD_M5,  14);
    hADX15 = iADX(_Symbol, PERIOD_M15, 14);
-   hATR5  = iATR(_Symbol, PERIOD_M5,  InpATRPeriod);
+   hATR5  = iATR(_Symbol, PERIOD_M5,  S1_ATR_PERIOD);
    hTR15  = iATR(_Symbol, PERIOD_M15, 1);
 
    if(hADX5 == INVALID_HANDLE || hADX15 == INVALID_HANDLE ||
@@ -265,15 +284,28 @@ int OnInit()
    OpenJournalForToday();
 
    string mode = InpExecute ? "LIVE EXECUTION" : "SHADOW MODE (no orders)";
-   PrintFormat("S1 init | %s | %s | risk %.2f%% | Sydney %s | anchor %s | %s",
+   PrintFormat("S1 init | %s | %s | risk %.2f%% | server %s -> Sydney %s (GMT%+d) | anchor %s | %s",
                _Symbol, mode, EffectiveRiskPct(),
+               TimeToString(TimeCurrent(), TIME_MINUTES),
                TimeToString(SydneyNow(), TIME_DATE|TIME_MINUTES),
+               InpBrokerGMTOffset,
                (InpVWAPAnchor == ANCHOR_BROKER_DAY ? "broker-day" : "Sydney-fixed"),
                (g_tradingPermitted ? "validated" : "TRADING BLOCKED - see log"));
 
-   Notify(StringFormat("S1 started on %s (%s). Day state %.2fR, %d losses.%s",
+   // Any relaxed gate is announced loudly. A quietly weakened filter is the
+   // failure mode spec s19 says has no technical fix - so at minimum it is loud.
+   if(!InpUseNewsFilter)
+      Print("S1 RULE CHANGE: news filter OFF - gate 1 not applied. "
+            "Entries can land inside red-folder releases.");
+   if(!InpUseSessionFilter)
+      Print("S1 RULE CHANGE: session filter OFF - trading 24/5, no Asia block, "
+            "no 16:45 hard flat. Ch.7 restricts S1 to the Asian rotation.");
+
+   Notify(StringFormat("S1 started on %s (%s). Day state %.2fR, %d losses.%s%s%s",
           _Symbol, mode, DayR(), DayLosses(),
-          (g_tradingPermitted ? "" : " TRADING BLOCKED - startup validation failed.")));
+          (g_tradingPermitted ? "" : " TRADING BLOCKED - startup validation failed."),
+          (InpUseNewsFilter    ? "" : " NEWS FILTER OFF."),
+          (InpUseSessionFilter ? "" : " SESSION FILTER OFF.")));
 
    if(_Period != PERIOD_M5)
       Print("S1 WARNING: strategy is defined on M5; this chart is ", EnumToString(_Period));
@@ -373,8 +405,8 @@ bool Reconcile()
          long   type  = PositionGetInteger(POSITION_TYPE);
          if(atr > 0)
          {
-            double newSL = (type == POSITION_TYPE_BUY) ? entry - InpMinStopATR * atr
-                                                       : entry + InpMinStopATR * atr;
+            double newSL = (type == POSITION_TYPE_BUY) ? entry - S1_MIN_STOP_ATR * atr
+                                                       : entry + S1_MIN_STOP_ATR * atr;
             if(trade.PositionModify(tk, NormalizeDouble(newSL, _Digits),
                                     PositionGetDouble(POSITION_TP)))
             { fixedStops++; }
@@ -498,7 +530,7 @@ void EvaluateDirection(const int dir)
       }
    }
 
-   if(InpJournalEnabled && (allowed || InpJournalNoTrades))
+   if(InpJournalEnabled && (allowed || S1_JOURNAL_NO_TRADES))
       JournalEvaluation(dir, g, allowed, blocker, plan);
 
    if(!allowed)
@@ -535,10 +567,13 @@ GateResult Gate1_NewsClear()
 {
    GateResult r; r.id = 1; r.name = "news_clear"; r.observed = "";
 
-   if(!InpNewsGateEnabled)
+   // Operator has switched the filter off. This is a rule change, not a bug:
+   // the gate reports NA so the journal shows plainly that it was not applied.
+   if(!InpUseNewsFilter)
    {
-      r.status = GATE_FAIL;
-      r.reason = "news gate disabled - refusing to trade blind (D3)";
+      r.status = GATE_NA;
+      r.reason = "news filter OFF (operator override)";
+      r.observed = "news_filter=OFF";
       return r;
    }
 
@@ -547,17 +582,6 @@ GateResult Gate1_NewsClear()
 
    if(verdict < 0)
    {
-      // Backtest-only escape hatch. The Strategy Tester usually has no calendar
-      // database, which would otherwise fail gate 1 on every bar and make the
-      // other eight gates untestable. Honoured ONLY inside the tester, so live
-      // running keeps D3 (unknown equals FAIL) intact no matter how it is set.
-      if(InpTesterAssumeNewsClear && MQLInfoInteger(MQL_TESTER))
-      {
-         r.status = GATE_PASS;
-         r.reason = "TESTER BYPASS - calendar unavailable, assumed clear (backtest only)";
-         r.observed = "calendar=BYPASSED";
-         return r;
-      }
       r.status = GATE_FAIL;                   // D3: unknown equals FAIL, never PASS
       r.reason = "calendar unusable: " + reason;
       r.observed = "calendar=UNAVAILABLE";
@@ -567,13 +591,13 @@ GateResult Gate1_NewsClear()
    {
       r.status = GATE_VETO;
       r.reason = reason;
-      r.observed = "window_min=" + IntegerToString(InpNewsWindowMinutes);
+      r.observed = "window_min=" + IntegerToString(S1_NEWS_WINDOW_MIN);
       return r;
    }
 
    r.status = GATE_PASS;
-   r.reason = "no red-folder event within " + IntegerToString(InpNewsWindowMinutes) + " min";
-   r.observed = "window_min=" + IntegerToString(InpNewsWindowMinutes);
+   r.reason = "no red-folder event within " + IntegerToString(S1_NEWS_WINDOW_MIN) + " min";
+   r.observed = "window_min=" + IntegerToString(S1_NEWS_WINDOW_MIN);
    return r;
 }
 
@@ -583,9 +607,9 @@ GateResult Gate1_NewsClear()
 int NewsVerdict(string &reason)
 {
    datetime now = TimeCurrent();
-   string   currencies = InpNewsCurrencies;
-   if(StringLen(currencies) == 0)
-      currencies = SymbolInfoString(_Symbol, SYMBOL_CURRENCY_PROFIT);
+   // Derived from the symbol: gold, the US indices and crypto are all
+   // dollar-driven, which is every symbol on the S1 list (spec s9.3).
+   string currencies = SymbolInfoString(_Symbol, SYMBOL_CURRENCY_PROFIT);
    if(StringLen(currencies) == 0) currencies = "USD";
 
    string cur[];
@@ -606,8 +630,8 @@ int NewsVerdict(string &reason)
       if(wideCount > 0) anyData = true;
 
       MqlCalendarValue near[];
-      int nearCount = CalendarValueHistory(near, now - InpNewsWindowMinutes * 60,
-                                                 now + InpNewsWindowMinutes * 60, NULL, code);
+      int nearCount = CalendarValueHistory(near, now - S1_NEWS_WINDOW_MIN * 60,
+                                                 now + S1_NEWS_WINDOW_MIN * 60, NULL, code);
       for(int i = 0; i < nearCount; i++)
       {
          MqlCalendarEvent ev;
@@ -641,6 +665,19 @@ GateResult Gate2_SessionWindow()
                              s.hour, s.min, s.day_of_week,
                              (IsDSTCrossoverWeek() ? "true" : "false"));
 
+   // Operator has switched the filter off: 24/5 trading, no hard flat.
+   // Reported as NA so the journal shows the gate was not applied.
+   if(!InpUseSessionFilter)
+   {
+      if(s.day_of_week == 0 || s.day_of_week == 6)
+      { r.status = GATE_VETO; r.reason = "weekend - market closed"; return r; }
+
+      r.status = GATE_NA;
+      r.reason = "session filter OFF (operator override) - trading 24/5";
+      r.observed = r.observed + "; session_filter=OFF";
+      return r;
+   }
+
    if(s.day_of_week == 0 || s.day_of_week == 6)
    { r.status = GATE_VETO; r.reason = "weekend"; return r; }
 
@@ -652,17 +689,13 @@ GateResult Gate2_SessionWindow()
    if(mins >= 23 * 60 + 30)          // NY cash open 23:30 Sydney, runs to midnight
    { r.status = GATE_VETO; r.reason = "first 30 min of New York"; return r; }
 
-   int asiaStart = InpAsiaStartHour * 60 + InpAsiaStartMin;
-   int asiaEnd   = InpAsiaEndHour   * 60 + InpAsiaEndMin;
-
-   if(mins < asiaStart)
+   if(mins < S1_ASIA_START_MIN)
    { r.status = GATE_VETO; r.reason = "before the Asia block"; return r; }
-   if(mins >= asiaEnd)
+   if(mins >= S1_ASIA_END_MIN)
    { r.status = GATE_VETO; r.reason = "after the Asia block - no new entries"; return r; }
 
    r.status = GATE_PASS;
-   r.reason = StringFormat("inside Asia block %02d:%02d-%02d:%02d Sydney",
-                           InpAsiaStartHour, InpAsiaStartMin, InpAsiaEndHour, InpAsiaEndMin);
+   r.reason = "inside the Asia block 11:30-16:30 Sydney";
    return r;
 }
 
@@ -671,11 +704,11 @@ GateResult Gate3_Regime(SetupPlan &plan)
 {
    GateResult r; r.id = 3; r.name = "regime";
 
-   if(Bars(_Symbol, PERIOD_M5) < InpMinBarsForADX ||
-      Bars(_Symbol, PERIOD_M15) < InpMinBarsForADX)
+   if(Bars(_Symbol, PERIOD_M5) < S1_MIN_BARS_ADX ||
+      Bars(_Symbol, PERIOD_M15) < S1_MIN_BARS_ADX)
    {
       r.status = GATE_FAIL;
-      r.reason = "warm-up: fewer than " + IntegerToString(InpMinBarsForADX) + " closed bars";
+      r.reason = "warm-up: fewer than " + IntegerToString(S1_MIN_BARS_ADX) + " closed bars";
       r.observed = "bars_m5=" + IntegerToString(Bars(_Symbol, PERIOD_M5));
       return r;
    }
@@ -684,7 +717,7 @@ GateResult Gate3_Regime(SetupPlan &plan)
    ArraySetAsSeries(adx5, true);
    ArraySetAsSeries(adx15, true);
 
-   int need5 = InpADXRiseLookback + 1;
+   int need5 = S1_ADX_RISE_LOOKBACK + 1;
    if(CopyBuffer(hADX5, 0, 1, need5, adx5) < need5 ||
       CopyBuffer(hADX15, 0, 1, 1, adx15) < 1)
    {
@@ -699,13 +732,13 @@ GateResult Gate3_Regime(SetupPlan &plan)
    plan.chop15 = chop15;
 
    r.observed = StringFormat("adx5=%.2f; adx5_prev=%.2f; adx15=%.2f; chop15=%.2f",
-                             adx5[0], adx5[InpADXRiseLookback], adx15[0], chop15);
+                             adx5[0], adx5[S1_ADX_RISE_LOOKBACK], adx15[0], chop15);
 
    if(!MathIsValidNumber(adx5[0]) || !MathIsValidNumber(adx15[0]) || chop15 <= 0.0)
    { r.status = GATE_FAIL; r.reason = "NaN indicator value (D3)"; return r; }
 
    // Regime Card, 15m (Ch.3 two-vote rule). Anything not cleanly RANGE is a veto.
-   bool rangeVote = (adx15[0] < InpADX15Max) && (chop15 > InpCHOP15Min);
+   bool rangeVote = (adx15[0] < S1_ADX15_MAX) && (chop15 > S1_CHOP15_MIN);
    if(!rangeVote)
    {
       r.status = GATE_VETO;
@@ -715,14 +748,14 @@ GateResult Gate3_Regime(SetupPlan &plan)
    }
 
    // Separate 5m check - a different threshold on a different timeframe (spec s8)
-   if(adx5[0] >= InpADX5Max)
+   if(adx5[0] >= S1_ADX5_MAX)
    { r.status = GATE_VETO;
-     r.reason = StringFormat("M5 ADX %.1f >= %.1f", adx5[0], InpADX5Max); return r; }
+     r.reason = StringFormat("M5 ADX %.1f >= %.1f", adx5[0], S1_ADX5_MAX); return r; }
 
-   if(adx5[0] > adx5[InpADXRiseLookback] + InpADXRiseThreshold)
+   if(adx5[0] > adx5[S1_ADX_RISE_LOOKBACK] + S1_ADX_RISE_THRESH)
    { r.status = GATE_VETO;
      r.reason = StringFormat("M5 ADX rising steeply (%.1f -> %.1f)",
-                             adx5[InpADXRiseLookback], adx5[0]); return r; }
+                             adx5[S1_ADX_RISE_LOOKBACK], adx5[0]); return r; }
 
    r.status = GATE_PASS;
    r.reason = "confirmed range on M15, M5 ADX calm";
@@ -738,7 +771,7 @@ GateResult Gate4_BandWalkVeto(const int dir)
    { r.status = GATE_FAIL; r.reason = "VWAP bands unavailable (D3)"; r.observed = ""; return r; }
 
    int outside = 0;
-   for(int i = 1; i <= InpBandWalkLookback && i < 64; i++)
+   for(int i = 1; i <= S1_BANDWALK_LOOKBACK && i < 64; i++)
    {
       double c = iClose(_Symbol, _Period, i);
       if(c <= 0) continue;
@@ -747,17 +780,17 @@ GateResult Gate4_BandWalkVeto(const int dir)
       if(dir < 0 && c > g_histUpper2[i]) outside++;
    }
 
-   r.observed = StringFormat("closes_outside=%d; lookback=%d", outside, InpBandWalkLookback);
+   r.observed = StringFormat("closes_outside=%d; lookback=%d", outside, S1_BANDWALK_LOOKBACK);
 
-   if(outside > InpBandWalkMaxOutside)
+   if(outside > S1_BANDWALK_MAX_OUT)
    {
       r.status = GATE_VETO;
       r.reason = StringFormat("band walk: %d of last %d closes outside the 2SD band",
-                              outside, InpBandWalkLookback);
+                              outside, S1_BANDWALK_LOOKBACK);
       return r;
    }
    r.status = GATE_PASS;
-   r.reason = StringFormat("%d of %d closes outside - no band walk", outside, InpBandWalkLookback);
+   r.reason = StringFormat("%d of %d closes outside - no band walk", outside, S1_BANDWALK_LOOKBACK);
    return r;
 }
 
@@ -818,8 +851,8 @@ GateResult Gate6_RejectionTrigger(const int dir, SetupPlan &plan)
 
       isPin = backInside
               && (body > 0.0)
-              && (lowerWick >= InpPinWickBodyRatio * body)
-              && (c >= l + InpPinClosePosition * range);
+              && (lowerWick >= S1_PIN_WICK_RATIO * body)
+              && (c >= l + S1_PIN_CLOSE_POS * range);
 
       isEngulf = backInside
                  && (c > o)
@@ -833,8 +866,8 @@ GateResult Gate6_RejectionTrigger(const int dir, SetupPlan &plan)
 
       isPin = backInside
               && (body > 0.0)
-              && (upperWick >= InpPinWickBodyRatio * body)
-              && (c <= h - InpPinClosePosition * range);
+              && (upperWick >= S1_PIN_WICK_RATIO * body)
+              && (c <= h - S1_PIN_CLOSE_POS * range);
 
       isEngulf = backInside
                  && (c < o)
@@ -863,13 +896,13 @@ GateResult Gate7_VolumeVeto(SetupPlan &plan)
 
    long v[];
    ArraySetAsSeries(v, true);
-   int need = InpVolMAPeriod + 1;
+   int need = S1_VOL_MA_PERIOD + 1;
    if(CopyTickVolume(_Symbol, _Period, 1, need, v) < need)
    { r.status = GATE_FAIL; r.reason = "volume history unavailable (D3)"; r.observed = ""; return r; }
 
    double ma = 0.0;
-   for(int i = 1; i <= InpVolMAPeriod; i++) ma += (double)v[i];
-   ma /= (double)InpVolMAPeriod;
+   for(int i = 1; i <= S1_VOL_MA_PERIOD; i++) ma += (double)v[i];
+   ma /= (double)S1_VOL_MA_PERIOD;
 
    if(ma <= 0.0 || !MathIsValidNumber(ma))
    {
@@ -885,11 +918,11 @@ GateResult Gate7_VolumeVeto(SetupPlan &plan)
    r.observed = StringFormat("rvol=%.3f; vol=%d; vol_ma20=%.1f; vol_kind=%s",
                              rvol, (int)v[0], ma, g_volumeKind);
 
-   if(rvol > InpMaxRVOL)
+   if(rvol > S1_MAX_RVOL)
    {
       r.status = GATE_VETO;
       r.reason = StringFormat("volume surge into the band (RVOL %.2f > %.2f) - initiative, not exhaustion",
-                              rvol, InpMaxRVOL);
+                              rvol, S1_MAX_RVOL);
       return r;
    }
 
@@ -903,7 +936,7 @@ GateResult Gate8_StopValid(const int dir, SetupPlan &plan)
 {
    GateResult r; r.id = 8; r.name = "stop_valid";
 
-   if(Bars(_Symbol, PERIOD_M5) < InpMinBarsForATR)
+   if(Bars(_Symbol, PERIOD_M5) < S1_MIN_BARS_ATR)
    { r.status = GATE_FAIL; r.reason = "ATR warm-up incomplete"; r.observed = ""; return r; }
 
    double atr = LastATR();
@@ -933,7 +966,7 @@ GateResult Gate8_StopValid(const int dir, SetupPlan &plan)
    if(dir > 0)
    {
       wickStop = iLow(_Symbol, _Period, 1) - buffer;
-      bandStop = g_lower2 - InpBandOffsetATR * atr;
+      bandStop = g_lower2 - S1_BAND_OFFSET_ATR * atr;
       // Book Ch.7 r7: whichever is FURTHER  (for a long, the LOWER price)
       // Spec s11 pseudocode literally says max() - selectable for comparison
       stop = (InpStopRule == STOP_BOOK_FURTHER) ? MathMin(wickStop, bandStop)
@@ -942,7 +975,7 @@ GateResult Gate8_StopValid(const int dir, SetupPlan &plan)
    else
    {
       wickStop = iHigh(_Symbol, _Period, 1) + buffer;
-      bandStop = g_upper2 + InpBandOffsetATR * atr;
+      bandStop = g_upper2 + S1_BAND_OFFSET_ATR * atr;
       stop = (InpStopRule == STOP_BOOK_FURTHER) ? MathMax(wickStop, bandStop)
                                                 : MathMin(wickStop, bandStop);
    }
@@ -952,14 +985,14 @@ GateResult Gate8_StopValid(const int dir, SetupPlan &plan)
 
    r.observed = StringFormat("stop=%.*f; distance=%.*f; atr=%.*f; min_required=%.*f; rule=%s",
                              _Digits, stop, _Digits, distance, _Digits, atr,
-                             _Digits, InpMinStopATR * atr,
+                             _Digits, S1_MIN_STOP_ATR * atr,
                              (InpStopRule == STOP_BOOK_FURTHER ? "BOOK_FURTHER" : "SPEC_MAX"));
 
-   if(distance < InpMinStopATR * atr)
+   if(distance < S1_MIN_STOP_ATR * atr)
    {
       r.status = GATE_FAIL;
       r.reason = StringFormat("stop inside the noise: %.*f < %.2f x ATR",
-                              _Digits, distance, InpMinStopATR);
+                              _Digits, distance, S1_MIN_STOP_ATR);
       return r;
    }
 
@@ -1003,16 +1036,19 @@ GateResult Gate9_RiskBudget(SetupPlan &plan)
    if(IsHalted())
    { r.status = GATE_VETO; r.reason = "daily stop already triggered today"; return r; }
 
-   if(dayR <= -InpDailyStopR)
+   if(dayR <= -S1_DAILY_STOP_R)
    { r.status = GATE_VETO; r.reason = StringFormat("daily stop: %.2fR", dayR); SetHalted("dayR"); return r; }
 
-   if(dayL >= InpDailyStopLosses)
+   if(dayL >= S1_DAILY_STOP_LOSSES)
    { r.status = GATE_VETO; r.reason = StringFormat("daily stop: %d losses", dayL); SetHalted("losses"); return r; }
 
-   if(sessN >= InpMaxTradesSession)
-   { r.status = GATE_VETO; r.reason = StringFormat("session cap: %d S1 trades taken", sessN); return r; }
+   if(sessN >= S1_MAX_TRADES_BLOCK)
+   { r.status = GATE_VETO;
+     r.reason = StringFormat("%s cap: %d S1 trades taken",
+                             (InpUseSessionFilter ? "session" : "daily"), sessN);
+     return r; }
 
-   if(consecL >= InpMaxConsecLosses)
+   if(consecL >= S1_MAX_CONSEC_LOSSES)
    { r.status = GATE_VETO; r.reason = StringFormat("%d consecutive losses on %s today", consecL, _Symbol); return r; }
 
    if(HasOurPositions())
@@ -1043,11 +1079,11 @@ GateResult Gate9_RiskBudget(SetupPlan &plan)
    double actualRisk = MoneyAtRisk(lots, plan.stopDistance);
    double thisTradeR = (oneR > 0) ? actualRisk / oneR : 0.0;
 
-   if(OpenRiskInR() + thisTradeR > InpMaxOpenRiskR)
+   if(OpenRiskInR() + thisTradeR > S1_MAX_OPEN_RISK_R)
    {
       r.status = GATE_VETO;
       r.reason = StringFormat("portfolio risk %.2fR + %.2fR would exceed the %.1fR ceiling",
-                              OpenRiskInR(), thisTradeR, InpMaxOpenRiskR);
+                              OpenRiskInR(), thisTradeR, S1_MAX_OPEN_RISK_R);
       return r;
    }
 
@@ -1086,7 +1122,7 @@ void ComputeVWAPBands()
    if(startShift > 2000) startShift = 2000;
    g_anchorShift = startShift;
 
-   int histNeeded = MathMin(InpBandWalkLookback, 63);
+   int histNeeded = MathMin(S1_BANDWALK_LOOKBACK, 63);
 
    // Walk forward from the anchor; snapshot the bands at each of the
    // recent bars so gate 4 compares each close against the band as it
@@ -1125,8 +1161,8 @@ void ComputeVWAPBands()
             acc += vols[k] * d * d;
          }
          double sd = (acc > 0.0) ? MathSqrt(acc / sumV) : 0.0;
-         g_histUpper2[shift] = vw + InpBandMultiplier * sd;
-         g_histLower2[shift] = vw - InpBandMultiplier * sd;
+         g_histUpper2[shift] = vw + S1_BAND_MULT * sd;
+         g_histLower2[shift] = vw - S1_BAND_MULT * sd;
       }
    }
 
@@ -1146,10 +1182,10 @@ void ComputeVWAPBands()
    g_sd = MathSqrt(variance);
    if(g_sd <= 0.0) return;
 
-   g_upper1 = g_vwap + InpRunnerBandMult * g_sd;
-   g_lower1 = g_vwap - InpRunnerBandMult * g_sd;
-   g_upper2 = g_vwap + InpBandMultiplier * g_sd;
-   g_lower2 = g_vwap - InpBandMultiplier * g_sd;
+   g_upper1 = g_vwap + S1_RUNNER_BAND_MULT * g_sd;
+   g_lower1 = g_vwap - S1_RUNNER_BAND_MULT * g_sd;
+   g_upper2 = g_vwap + S1_BAND_MULT * g_sd;
+   g_lower2 = g_vwap - S1_BAND_MULT * g_sd;
 
    g_vwapValid = true;
    g_histValid = true;
@@ -1214,14 +1250,18 @@ datetime SydneyNow()
    return TimeCurrent() + SydneyOffsetSeconds();
 }
 
+// UTC is derived from the broker's own GMT offset rather than TimeGMT(),
+// which is not reliably modelled in the Strategy Tester and silently
+// returns server time there - shifting the whole trading window.
+datetime UtcNow()
+{
+   return TimeCurrent() - InpBrokerGMTOffset * 3600;
+}
+
 int SydneyOffsetSeconds()
 {
-   if(!InpUseGMTForSydney)
-      return InpServerToSydneyHrs * 3600;
-
-   datetime utc = TimeGMT();
-   int sydOffset = IsAEDT(utc) ? 11 * 3600 : 10 * 3600;
-   // Sydney = UTC + offset; expressed relative to server time:
+   datetime utc = UtcNow();
+   int sydOffset = IsAEDT(utc) ? 11 * 3600 : 10 * 3600;   // AEDT / AEST
    return (int)(utc - TimeCurrent()) + sydOffset;
 }
 
@@ -1259,7 +1299,7 @@ int FirstSundayOfMonth(const int year, const int month)
 // The seven days following either transition (Ch.15 rule 5)
 bool IsDSTCrossoverWeek()
 {
-   datetime utc = TimeGMT();
+   datetime utc = UtcNow();
    MqlDateTime t; TimeToStruct(utc, t);
    datetime octT = DSTTransitionUTC(t.year, 10);
    datetime aprT = DSTTransitionUTC(t.year, 4);
@@ -1270,13 +1310,15 @@ bool IsDSTCrossoverWeek()
 
 bool IsPastHardFlat()
 {
+   // No session filter means no hard flat - positions run until their own
+   // stop, target, time stop or stall exit fires.
+   if(!InpUseSessionFilter) return false;
+
    MqlDateTime s; TimeToStruct(SydneyNow(), s);
    if(s.day_of_week == 0 || s.day_of_week == 6) return true;
    int mins = s.hour * 60 + s.min;
-   int flat = InpHardFlatHour * 60 + InpHardFlatMin;
    // Between the hard flat and the next Asia block, nothing of ours may be open
-   int asiaStart = InpAsiaStartHour * 60 + InpAsiaStartMin;
-   return (mins >= flat) || (mins < asiaStart);
+   return (mins >= S1_HARD_FLAT_MIN) || (mins < S1_ASIA_START_MIN);
 }
 
 void MeasureServerOffset()
@@ -1285,8 +1327,12 @@ void MeasureServerOffset()
    g_serverUTCOffsetSec = (int)(MathRound(delta / 900.0) * 900);   // brokers sit on clean offsets
 }
 
+// Live only: TimeGMT() is derived from the host clock and is not modelled
+// in the tester, so a drift check there would fire on nothing.
 void CheckClockDrift()
 {
+   if(MQLInfoInteger(MQL_TESTER)) return;
+
    long delta   = (long)(TimeCurrent() - TimeGMT());
    long rounded = (long)(MathRound(delta / 900.0) * 900);
 
@@ -1311,9 +1357,9 @@ void CheckClockDrift()
 //====================================================================
 double EffectiveRiskPct()
 {
-   double p = MathMin(InpRiskPercent, InpMaxRiskPercent);
+   double p = MathMin(InpRiskPercent, S1_MAX_RISK_PCT);
    if(p > 1.0) p = 1.0;                       // Ch.5: 1% maximum, ever
-   if(InpHalveInCrossover && IsDSTCrossoverWeek()) p *= 0.5;
+   if(S1_HALVE_IN_CROSSOVER && IsDSTCrossoverWeek()) p *= 0.5;
    if(p < 0.01) p = 0.01;
    return p;
 }
@@ -1361,7 +1407,7 @@ void SplitLots(const double total, double &lotsTP1, double &lotsRunner)
    double vmin = SymbolInfoDouble(_Symbol, SYMBOL_VOLUME_MIN);
    if(step <= 0.0) step = 0.01;
 
-   lotsTP1 = MathFloor((total * InpTP1Fraction) / step) * step;
+   lotsTP1 = MathFloor((total * S1_TP1_FRACTION) / step) * step;
    lotsTP1 = NormalizeDouble(lotsTP1, 2);
    lotsRunner = NormalizeDouble(total - lotsTP1, 2);
 
@@ -1453,8 +1499,8 @@ void ExecutePlan(SetupPlan &plan, GateResult &g[])
    if(plan.lotsTP1 > 0.0)
    {
       ok1 = (plan.dir > 0)
-            ? trade.Buy (plan.lotsTP1, _Symbol, 0.0, stop, tp1Target, InpComment + " TP1")
-            : trade.Sell(plan.lotsTP1, _Symbol, 0.0, stop, tp1Target, InpComment + " TP1");
+            ? trade.Buy (plan.lotsTP1, _Symbol, 0.0, stop, tp1Target, S1_COMMENT + " TP1")
+            : trade.Sell(plan.lotsTP1, _Symbol, 0.0, stop, tp1Target, S1_COMMENT + " TP1");
       if(ok1) t1 = ResolvePositionTicket();
       else    PrintFormat("S1 ORDER FAILED (TP1 leg): retcode=%d %s",
                           trade.ResultRetcode(), trade.ResultRetcodeDescription());
@@ -1464,8 +1510,8 @@ void ExecutePlan(SetupPlan &plan, GateResult &g[])
    if(ok1 && plan.lotsRunner > 0.0 && g_hedging)
    {
       ok2 = (plan.dir > 0)
-            ? trade.Buy (plan.lotsRunner, _Symbol, 0.0, stop, runnerTgt, InpComment + " RUN")
-            : trade.Sell(plan.lotsRunner, _Symbol, 0.0, stop, runnerTgt, InpComment + " RUN");
+            ? trade.Buy (plan.lotsRunner, _Symbol, 0.0, stop, runnerTgt, S1_COMMENT + " RUN")
+            : trade.Sell(plan.lotsRunner, _Symbol, 0.0, stop, runnerTgt, S1_COMMENT + " RUN");
       if(ok2) t2 = ResolvePositionTicket();
       else    PrintFormat("S1 ORDER FAILED (runner leg): retcode=%d %s",
                           trade.ResultRetcode(), trade.ResultRetcodeDescription());
@@ -1531,7 +1577,7 @@ void ManageTrade(const bool newBar)
    if(!tp1Alive && runnerAlive && !g_tp1Done)
    {
       g_tp1Done = true;
-      if(InpBreakevenAfterTP1)
+      if(S1_BREAKEVEN_AFTER)
       {
          double be = NormalizeDouble(g_entryPrice, _Digits);
          if(PositionSelectByTicket(g_posRunner))
@@ -1545,7 +1591,7 @@ void ManageTrade(const bool newBar)
                            : SymbolInfoDouble(_Symbol, SYMBOL_ASK);
 
    // Rule 10: time stop - VWAP not reached within 10 bars
-   if(!g_tp1Done && newBar && g_barsInTrade >= InpTimeStopBars)
+   if(!g_tp1Done && newBar && g_barsInTrade >= S1_TIME_STOP_BARS)
    {
       Print("S1: time stop - VWAP not reached in ", g_barsInTrade, " bars, rotation thesis stale");
       CloseAllOurs("time stop");
@@ -1559,7 +1605,7 @@ void ManageTrade(const bool newBar)
       if(distSD < 0.25) g_stallBars++;
       else              g_stallBars = 0;
 
-      if(g_stallBars >= InpRunnerStallBars)
+      if(g_stallBars >= S1_RUNNER_STALL_BARS)
       {
          Print("S1: runner stalled at VWAP for ", g_stallBars, " candles - closing");
          CloseAllOurs("runner stalled at VWAP");
@@ -1654,8 +1700,8 @@ void DetectTradeClosed()
    Notify(StringFormat("S1 EXIT %s: %.2fR in %d min. Day %.2fR, %d losses.",
                        _Symbol, R, minutes, DayR(), DayLosses()));
 
-   if(DayR() <= -InpDailyStopR)          SetHalted("dayR");
-   if(DayLosses() >= InpDailyStopLosses) SetHalted("losses");
+   if(DayR() <= -S1_DAILY_STOP_R)          SetHalted("dayR");
+   if(DayLosses() >= S1_DAILY_STOP_LOSSES) SetHalted("losses");
 
    g_tradeOpen  = false;
    g_posTP1     = 0;
@@ -1694,7 +1740,7 @@ void OpenJournalForToday()
    if(!InpJournalEnabled) return;
    MqlDateTime s; TimeToStruct(SydneyNow(), s);
    g_journalFile = StringFormat("%s\\S1_%04d-%02d-%02d.csv",
-                                InpJournalDir, s.year, s.mon, s.day);
+                                S1_JOURNAL_DIR, s.year, s.mon, s.day);
 
    if(!FileIsExist(g_journalFile))
    {
@@ -1809,7 +1855,6 @@ string Csv(const string s)
 //====================================================================
 void Notify(const string message)
 {
-   if(!InpTelegramEnabled) return;
    if(StringLen(InpTelegramToken) == 0 || StringLen(InpTelegramChatID) == 0) return;
 
    string url = "https://api.telegram.org/bot" + InpTelegramToken + "/sendMessage";

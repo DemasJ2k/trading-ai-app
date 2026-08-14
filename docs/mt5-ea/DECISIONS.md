@@ -24,3 +24,9 @@
 - **D5.3 News source:** MT5 built-in economic calendar instead of the ForexFactory JSON feed. The spec's safety property is preserved by a ±7-day liveness probe — an empty calendar is never read as "no news"; it returns FAIL.
 - **D5.4 Symbol scope:** one EA instance per chart. Cross-symbol state (−2R daily stop, 3R portfolio ceiling) shared via terminal global variables.
 - **Ships in shadow mode** (`InpExecute = false`, directive D5) and stays there until the four conditions in `S1_EA_SPEC_COMPLIANCE.md` §6 are satisfied.
+
+## 2026-08-14 — D6: S1 EA — input surface cut to 14, two filters made switchable
+- **Decision:** every value the book fixes becomes a `const` under a `BOOK CONSTANTS` banner; only 14 inputs remain (mode, risk, two filter switches, broker GMT offset, three per-symbol settings, the stop-rule variant, and diagnostics).
+- **Why:** spec §19 names operator threshold-relaxation as the failure with no technical fix, and its defence is version-controlled thresholds. Live-chart inputs are the opposite of that. Constants can still be changed — but only in a commit.
+- **Operator request:** `InpUseNewsFilter` and `InpUseSessionFilter` allow gates 1 and 2 to be switched off (session-off also disables the 16:45 hard flat and turns the frequency cap into a daily cap). Both are rule changes and are recorded as such: the gate reports `NA` not `PASS`, the journal carries `news_filter=OFF` / `session_filter=OFF` on every row, and a `RULE CHANGE` line prints at init. Gates 3–9 have no off switch.
+- **Clock:** UTC is now derived from `InpBrokerGMTOffset` rather than `TimeGMT()`, which is not modelled in the Strategy Tester and silently returned server time — shifting the whole trading window. `InpTesterAssumeNewsClear` removed as redundant.

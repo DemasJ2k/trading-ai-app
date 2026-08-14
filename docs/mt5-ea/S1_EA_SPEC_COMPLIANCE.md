@@ -49,7 +49,7 @@ All nine are hard gates. `EvaluateDirection()` runs them in order for **both** d
 | Risk % | Ch.5 | 0.5% default, hard-clamped at 1.0%. |
 | DST crossover | Ch.15 r5, spec §5.3 | `IsDSTCrossoverWeek()` halves risk for the 7 days after either Australian transition, and the flag is written to every journal row. |
 | Portfolio risk | Ch.15 r2, spec §12.3 | `OpenRiskInR()` sums live positions from their **actual resting stops**; a position at or past breakeven contributes 0R. |
-| Clock | spec §5 | Sydney derived from `TimeGMT()` with AEST/AEDT computed from the Australian rules (first Sunday October / first Sunday April, both transitioning 16:00 UTC Saturday). Manual server-offset fallback provided. |
+| Clock | spec §5 | UTC derived as `TimeCurrent() − InpBrokerGMTOffset`, then Sydney via AEST/AEDT computed from the Australian rules (first Sunday October / first Sunday April, both transitioning 16:00 UTC Saturday). `TimeGMT()` is deliberately **not** used for the session clock: it is not modelled in the Strategy Tester and silently returns server time there, shifting the whole window. |
 | Clock drift | spec §19 | Broker/UTC offset measured at startup and re-checked hourly; an offset change is logged and notified, drift > 30 s halts trading. |
 | VWAP bands | spec §7.1 | Session-anchored, **volume-weighted** SD. **Two-pass variance** is used deliberately: the spec warns the one-pass form suffers catastrophic cancellation on large-price instruments like NAS100, and at 5-minute resolution correctness beats speed. Negative variance clamped to zero. |
 | CHOP | spec §7.4 | `100 × log10(ΣTR / (HH − LL)) / log10(n)` via ATR(1) on M15. Zero denominator returns 0 and the gate FAILs. |
@@ -78,7 +78,7 @@ The spec mandates the ForexFactory JSON feed with caching and a "Request Denied"
 
 The spec's core safety property is preserved exactly: *an empty result is never read as "no news."* `NewsVerdict()` first runs a **liveness probe** over a ±7-day window. If the calendar returns nothing over a whole week, the feed is judged unavailable and gate 1 returns **FAIL** (D3). Only when the calendar demonstrably has data does an empty ±15-minute window count as clear.
 
-> ⚠️ **Operational consequence:** in the Strategy Tester the calendar database is usually empty, so gate 1 fails on every bar and the backtest takes zero trades. That is D3 behaving correctly, not a bug. `InpTesterAssumeNewsClear` passes gate 1 when the calendar is unavailable **and is honoured only inside the tester** (`MQLInfoInteger(MQL_TESTER)`), so live running keeps D3 intact regardless of how the input is set. Note that `InpNewsGateEnabled = false` deliberately returns FAIL rather than PASS — the gate cannot be switched off by accident.
+> ⚠️ **Operational consequence:** in the Strategy Tester the calendar database is usually empty, so gate 1 fails on every bar and the backtest takes zero trades. That is D3 behaving correctly, not a bug. Sync the calendar in the live terminal, or set `InpUseNewsFilter = false` for the run and accept that gate 1 went untested — see §4.6.
 
 ### 4.4 Symbol handling: one instance per chart
 
@@ -92,6 +92,23 @@ Set `InpMaxSpreadATRMult` per symbol class: **0.15** for gold and indices, **0.2
 - **Telegram** is implemented but **off by default**; enabling it requires whitelisting `https://api.telegram.org` in Tools → Options → Expert Advisors.
 - **BBWP / COMPRESSION / EXPANSION** regimes are not implemented — spec §8 marks them not required for S1 v1.
 - **DISAGREE ⇒ no trade.** The Ch.15 "half-size S1 at 3SD only" variant is deliberately out of scope for v1, exactly as the spec directs.
+
+### 4.6 Input surface reduced to 14, and two filters made switchable
+
+**Operator request, 14 August 2026.** The EA originally exposed ~45 inputs. Every value the book *fixes* is now a `const` in the source under a `BOOK CONSTANTS` banner — the 2SD band, ADX 20/25, CHOP 61.8, RVOL 1.2, 0.8×ATR, the 0.3×ATR band offset, 75/25 split, −2R / two losses, 3R portfolio, 3 trades, 6-bar stall, 10-bar time stop, and the Asia block and hard-flat times.
+
+This is **more** spec-faithful, not less. Spec §19 names the operator relaxing a threshold as the failure mode with no technical fix, and its defence is that thresholds live in version-controlled files so every change is a dated commit. Inputs on a live chart are the opposite of that. As constants they can still be changed — but only in the source, in a commit.
+
+Two filters were made switchable at the operator's request, and both are **rule changes**, recorded as such:
+
+| Input | Effect when off | What it costs |
+|---|---|---|
+| `InpUseNewsFilter = false` | Gate 1 returns **NA** | Entries can land inside a red-folder release. Ch.7 names "fading a news impulse" as a failure mode — a CPI candle through the band is repricing, not exhaustion. |
+| `InpUseSessionFilter = false` | Gate 2 returns **NA** (weekends still veto), **the 16:45 hard flat is disabled**, frequency cap becomes per-day | Ch.7's closing box states that outside the Asian rotation S1 "is not a strategy at all". The London and NY opens are where band-fading gets run over. |
+
+Neither switch can hide itself: the gate reports `NA` rather than `PASS`, `news_filter=OFF` / `session_filter=OFF` is written to every journal row, and a `RULE CHANGE` line prints at init. Gates 3–9 have no off switch.
+
+The removed `InpTesterAssumeNewsClear` is no longer needed — `InpUseNewsFilter = false` covers the backtest case honestly, and unlike the old input it is visible in the journal.
 
 ## 5 · Known gaps — what is NOT done
 

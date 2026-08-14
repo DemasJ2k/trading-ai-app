@@ -47,19 +47,36 @@ Full requirement-by-requirement mapping, including every deviation and known gap
 
 The crypto and gold 10:00 anchor is an **operator decision, not a book rule** — journal it so it can be tested against alternatives later.
 
-### Key inputs
+### All 14 inputs
 
-| Input | Default | Notes |
-|---|---|---|
-| `InpExecute` | **false** | Shadow mode. Identical code path; the broker call becomes a journal write |
-| `InpRiskPercent` | 0.5 | Hard-clamped at 1.0. Halved automatically during DST crossover weeks |
-| `InpDailyStopR` / `InpDailyStopLosses` | 2.0 / 2 | Global kill switch across every instance; persists across restarts |
-| `InpMaxOpenRiskR` | 3.0 | Portfolio ceiling, computed from live resting stops |
-| `InpStopRule` | `STOP_BOOK_FURTHER` | Book Ch.7 r7. `STOP_SPEC_MAX` reproduces the spec's literal `max()` — see compliance §4.2 |
-| `InpUseGMTForSydney` | true | Sydney derived from `TimeGMT()` with AEST/AEDT computed from the Australian rules |
-| `InpNewsGateEnabled` | true | Disabling it makes gate 1 **FAIL**, not pass — it cannot be left off by accident |
-| `InpJournalEnabled` | true | One CSV row per bar, per direction, including no-trades (directive D7) |
-| `InpTelegramEnabled` | false | Needs `https://api.telegram.org` whitelisted in Tools → Options → Expert Advisors |
+Everything the book *fixes* is a constant in the source under a `BOOK CONSTANTS` banner, not an input. Ch.7's thresholds — the 2SD band, ADX 20/25, CHOP 61.8, RVOL 1.2, 0.8×ATR, 75/25, −2R, 3 trades — are **rules, not tuning knobs**, and exposing them as inputs is precisely how the setup drift in spec §19 gets in. Change one and you are changing the strategy; do it in the source, in a commit, with a date on it.
+
+| Group | Input | Default | Notes |
+|---|---|---|---|
+| Mode | `InpExecute` | **false** | Shadow mode. Identical code path; the broker call becomes a journal write |
+| | `InpMagic` | 810001 | |
+| | `InpRiskPercent` | 0.5 | Hard-clamped at 1.0. Halved automatically in DST crossover weeks |
+| Filters | `InpUseNewsFilter` | true | Gate 1. **Off is a rule change** — see below |
+| | `InpUseSessionFilter` | true | Gate 2 + the 16:45 hard flat. **Off is a rule change** — see below |
+| | `InpBrokerGMTOffset` | 2 | Your broker's GMT offset. Everything Sydney is derived from this |
+| Per-symbol | `InpVWAPAnchor` | `ANCHOR_BROKER_DAY` | Indices broker-day; gold and crypto `ANCHOR_SYDNEY_FIXED` |
+| | `InpAnchorSydneyHour` | 10 | Only used when the anchor is Sydney-fixed |
+| | `InpMaxSpreadATRMult` | 0.15 | 0.15 index/gold, 0.25 crypto |
+| Variant | `InpStopRule` | `STOP_BOOK_FURTHER` | Book Ch.7 r7, or the spec's literal `max()` — compliance §4.2 |
+| Diagnostics | `InpJournalEnabled` | true | CSV row per bar per direction (D7) |
+| | `InpVerboseLog` | true | Prints the blocking gate whenever it changes |
+| | `InpTelegramToken` / `InpTelegramChatID` | empty | Empty = notifications off. Needs `api.telegram.org` whitelisted |
+
+### The two filters you can switch off
+
+`InpUseNewsFilter` and `InpUseSessionFilter` exist because you may want to test the core edge without them. Both are honest about it: the gate reports **NA** rather than PASS, the journal records `news_filter=OFF` / `session_filter=OFF` on every row, and the EA prints a `RULE CHANGE` warning at init. Nothing is hidden.
+
+What you give up:
+
+- **News filter off** — entries can land inside a CPI or FOMC print. Ch.7 lists "fading a news impulse" as a named failure mode: a candle through the band on a release is not exhaustion, it is repricing.
+- **Session filter off** — the EA trades 24/5 and **the 16:45 hard flat is disabled**, so positions run until their own stop, target, time stop or stall exit. Ch.7's closing box is blunt that outside the Asian rotation S1 "is not a strategy at all", and the London and NY opens are where band-fading gets run over. The frequency cap becomes 3 trades per *day* instead of per block.
+
+Gates 3–9 — regime, band walk, stretch, rejection, volume, stop, risk — cannot be switched off at all. They are the strategy.
 
 ### Journal
 
@@ -67,10 +84,9 @@ The crypto and gold 10:00 anchor is an **operator decision, not a book rule** �
 
 ### Backtesting
 
-Two settings need attention before a Strategy Tester run, or you will get a clean run with zero trades and no explanation:
+**Set `InpBrokerGMTOffset` to your broker's actual offset first.** Every Sydney time is derived from it, and `TimeGMT()` is deliberately not used for the session clock because the Strategy Tester does not model it — it returns server time, which silently shifts the whole trading window. Check the init line: it now prints `server HH:MM -> Sydney HH:MM (GMT+n)` so you can confirm the mapping in one glance.
 
-1. **`InpTesterAssumeNewsClear = true`.** The tester usually has no economic-calendar database, so gate 1 fails on every bar and the other eight gates never get exercised. This input passes gate 1 when the calendar is unavailable, and is **honoured only inside the tester** — in live running D3 still applies no matter how it is set. Setting `InpNewsGateEnabled = false` does *not* work for this: a disabled news gate deliberately returns FAIL, so the EA cannot be left running blind by accident.
-2. **`InpUseGMTForSydney = false` plus an explicit `InpServerToSydneyHrs`.** `TimeGMT()` is not reliably modelled in the tester and frequently just returns server time, which silently shifts the whole Asia block. Check the init line: it prints the Sydney time it computed. If your broker is UTC+2 and it is January (AEDT, UTC+11), Sydney should be **server + 9**; if the init line shows server + 11, the window is two hours out. Work out your broker's GMT offset once and set the number.
+If your terminal's economic calendar is empty in the tester, gate 1 fails on every bar and the run takes zero trades. That is directive D3 behaving correctly. Either sync the calendar in the live terminal first, or set `InpUseNewsFilter = false` for the backtest and accept that gate 1 was not tested.
 
 The EA logs the blocking gate every time it *changes*, so a run that takes no trades still tells you which gate is responsible. Silence after the init line means nothing is being evaluated at all.
 
