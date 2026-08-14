@@ -65,7 +65,14 @@ The crypto and gold 10:00 anchor is an **operator decision, not a book rule** �
 
 `MQL5/Files/S1_Journal/S1_YYYY-MM-DD.csv`, one file per Sydney trading day. Every row carries all nine gate verdicts with their `observed` values, the first blocking gate, and the Ch.7 journaling fields (ADX at entry, band touched, rejection type, volume behaviour and kind, distance-to-VWAP in R, result in R, time in trade, intended vs actual risk). In shadow mode this file is the only product — which is the point.
 
-> ⚠️ **Backtesting caveat.** If your terminal's economic calendar has no data in the Strategy Tester, gate 1 fails on every bar and the backtest takes zero trades. That is directive D3 working correctly. Sync the calendar in the live terminal first, or disable the news gate **for backtests only**.
+### Backtesting
+
+Two settings need attention before a Strategy Tester run, or you will get a clean run with zero trades and no explanation:
+
+1. **`InpTesterAssumeNewsClear = true`.** The tester usually has no economic-calendar database, so gate 1 fails on every bar and the other eight gates never get exercised. This input passes gate 1 when the calendar is unavailable, and is **honoured only inside the tester** — in live running D3 still applies no matter how it is set. Setting `InpNewsGateEnabled = false` does *not* work for this: a disabled news gate deliberately returns FAIL, so the EA cannot be left running blind by accident.
+2. **`InpUseGMTForSydney = false` plus an explicit `InpServerToSydneyHrs`.** `TimeGMT()` is not reliably modelled in the tester and frequently just returns server time, which silently shifts the whole Asia block. Check the init line: it prints the Sydney time it computed. If your broker is UTC+2 and it is January (AEDT, UTC+11), Sydney should be **server + 9**; if the init line shows server + 11, the window is two hours out. Work out your broker's GMT offset once and set the number.
+
+The EA logs the blocking gate every time it *changes*, so a run that takes no trades still tells you which gate is responsible. Silence after the init line means nothing is being evaluated at all.
 
 ---
 

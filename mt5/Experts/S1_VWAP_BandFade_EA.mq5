@@ -73,6 +73,7 @@ input group "════ GATE 1 - news (MT5 calendar) ════"
 input bool   InpNewsGateEnabled    = true;    // Gate 1 active (disabling it is a rule change)
 input int    InpNewsWindowMinutes  = 15;      // Block +/- x minutes around red-folder events
 input string InpNewsCurrencies     = "USD";   // Comma-separated; empty = derive from symbol
+input bool   InpTesterAssumeNewsClear = false; // BACKTEST ONLY: pass gate 1 when the tester has no calendar
 
 input group "════ GATE 2 - session (Sydney clock, Ch.15) ════"
 input int    InpAsiaStartHour      = 11;      // Asia block start hour (Sydney)
@@ -502,10 +503,21 @@ void EvaluateDirection(const int dir)
 
    if(!allowed)
    {
-      if(InpVerboseLog && blocker >= 4)
-         PrintFormat("S1 %s %s: no trade - gate %d %s (%s)",
-                     _Symbol, DirName(dir), blocker, GateName(blocker),
-                     GateReasonById(g, blocker));
+      // Log whenever the blocking gate CHANGES. Printing only the late gates
+      // made a run blocked at gate 1 or 2 look identical to an EA doing nothing,
+      // which is exactly the ambiguity that wastes a backtest.
+      static int lastBlockerLong  = -1;
+      static int lastBlockerShort = -1;
+      int prev = (dir > 0) ? lastBlockerLong : lastBlockerShort;
+
+      if(blocker != prev)
+      {
+         if(dir > 0) lastBlockerLong = blocker; else lastBlockerShort = blocker;
+         if(InpVerboseLog)
+            PrintFormat("S1 %s %s: blocked at gate %d %s - %s",
+                        _Symbol, DirName(dir), blocker, GateName(blocker),
+                        GateReasonById(g, blocker));
+      }
       return;
    }
 
@@ -535,6 +547,17 @@ GateResult Gate1_NewsClear()
 
    if(verdict < 0)
    {
+      // Backtest-only escape hatch. The Strategy Tester usually has no calendar
+      // database, which would otherwise fail gate 1 on every bar and make the
+      // other eight gates untestable. Honoured ONLY inside the tester, so live
+      // running keeps D3 (unknown equals FAIL) intact no matter how it is set.
+      if(InpTesterAssumeNewsClear && MQLInfoInteger(MQL_TESTER))
+      {
+         r.status = GATE_PASS;
+         r.reason = "TESTER BYPASS - calendar unavailable, assumed clear (backtest only)";
+         r.observed = "calendar=BYPASSED";
+         return r;
+      }
       r.status = GATE_FAIL;                   // D3: unknown equals FAIL, never PASS
       r.reason = "calendar unusable: " + reason;
       r.observed = "calendar=UNAVAILABLE";

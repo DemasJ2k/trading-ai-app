@@ -78,7 +78,7 @@ The spec mandates the ForexFactory JSON feed with caching and a "Request Denied"
 
 The spec's core safety property is preserved exactly: *an empty result is never read as "no news."* `NewsVerdict()` first runs a **liveness probe** over a ±7-day window. If the calendar returns nothing over a whole week, the feed is judged unavailable and gate 1 returns **FAIL** (D3). Only when the calendar demonstrably has data does an empty ±15-minute window count as clear.
 
-> ⚠️ **Operational consequence:** if your terminal's calendar database is empty in the Strategy Tester, gate 1 fails on every bar and the backtest takes **zero trades**. That is D3 behaving correctly, not a bug. To backtest the other eight gates, sync the calendar in the live terminal first, or set `InpNewsGateEnabled = false` **for backtests only** — note the EA treats a disabled news gate as FAIL in live running, deliberately, so it cannot be left off by accident.
+> ⚠️ **Operational consequence:** in the Strategy Tester the calendar database is usually empty, so gate 1 fails on every bar and the backtest takes zero trades. That is D3 behaving correctly, not a bug. `InpTesterAssumeNewsClear` passes gate 1 when the calendar is unavailable **and is honoured only inside the tester** (`MQLInfoInteger(MQL_TESTER)`), so live running keeps D3 intact regardless of how the input is set. Note that `InpNewsGateEnabled = false` deliberately returns FAIL rather than PASS — the gate cannot be switched off by accident.
 
 ### 4.4 Symbol handling: one instance per chart
 
