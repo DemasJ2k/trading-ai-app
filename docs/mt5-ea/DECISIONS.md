@@ -16,3 +16,11 @@
 
 ## 2026-07-14 — D4: Governance
 - **Decision:** Five managerial agents (`.claude/agents/`): project-director, strategy-research-manager, risk-manager, mql5-dev-manager, validation-qa-manager. Risk-manager holds veto on risk-affecting changes; validation gate required before demo/live.
+
+## 2026-08-14 — D5: S1 EA — platform, and four operator rulings
+- **Context:** operator supplied *The Trading Mentorship* and the *S1 Autotrader Build Specification v1.0* and asked for an EA implementing Strategy S1 that obeys the Ch.7 checklist.
+- **D5.1 Platform:** MQL5 EA, not the Python service the spec describes (spec §14.4 explicitly rejects the compiled-EA architecture). Every *trading rule* in the spec is implemented unchanged; only the host differs. Cost: the spec's tests-first requirement (§17) has no MQL5 equivalent.
+- **D5.2 Gate 8 stop direction:** spec §11 pseudocode `max()` contradicts the book's "whichever is FURTHER" (Ch.7 r7). Implemented **both**, input-switchable, defaulting to the book. The rule in force is written to every journal row.
+- **D5.3 News source:** MT5 built-in economic calendar instead of the ForexFactory JSON feed. The spec's safety property is preserved by a ±7-day liveness probe — an empty calendar is never read as "no news"; it returns FAIL.
+- **D5.4 Symbol scope:** one EA instance per chart. Cross-symbol state (−2R daily stop, 3R portfolio ceiling) shared via terminal global variables.
+- **Ships in shadow mode** (`InpExecute = false`, directive D5) and stays there until the four conditions in `S1_EA_SPEC_COMPLIANCE.md` §6 are satisfied.

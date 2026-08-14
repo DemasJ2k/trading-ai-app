@@ -1,5 +1,74 @@
 # MT5 Expert Advisors
 
+| EA | Strategy | Chart | Status |
+|---|---|---|---|
+| [`S1_VWAP_BandFade_EA.mq5`](#s1_vwap_bandfade_eamq5) | S1 — VWAP Band Mean Reversion (*The Trading Mentorship* Ch.7) | M5 | Ships in **shadow mode** |
+| [`US30_TrendPullback_EA.mq5`](#us30_trendpullback_eamq5) | D1→H4→H1 trend pullback on US30 | H1 | Draft, not backtested |
+
+Neither EA has been compiled or backtested in this repository — there is no MQL5 compiler here. Compile in MetaEditor (F7) before use.
+
+---
+
+## S1_VWAP_BandFade_EA.mq5
+
+Faithful implementation of **Strategy S1 — VWAP Band Mean Reversion**, following *The Trading Mentorship* Ch.7 (with Ch.3 regime, Ch.5 risk, Ch.15 blocks, Ch.16 journal) and the *S1 Autotrader Build Specification v1.0*.
+
+The nine-item **S1 Confirmation Checklist** is implemented as nine hard gates. Directive **D1**: all nine must pass. Eight of nine is a no-trade, identically to zero of nine — there is no scoring anywhere in the entry path.
+
+Full requirement-by-requirement mapping, including every deviation and known gap: **[`docs/mt5-ea/S1_EA_SPEC_COMPLIANCE.md`](../docs/mt5-ea/S1_EA_SPEC_COMPLIANCE.md)** — read this before running it.
+
+### The nine gates
+
+| # | Gate | Blocks when |
+|---|---|---|
+| 1 | News clear | Red-folder event for the symbol's currency within ±15 min. Calendar unusable ⇒ **FAIL** (never "assume clear") |
+| 2 | Session window | Outside Asia 11:30–16:30 Sydney, or inside London's first 30 min / NY's first 30 min / the 07:00–09:00 rollover dead zone |
+| 3 | Regime | M15 card not RANGE (ADX<20 **and** CHOP>61.8), **or** M5 ADX ≥ 25, **or** M5 ADX rising > +3 in 3 bars |
+| 4 | Band-walk veto **(most often skipped)** | 3+ of the last 6 closes outside the 2SD band on the faded side |
+| 5 | Stretch | Bar low/high has not touched or pierced the 2SD band. No tolerance parameter — "almost" is not a setup |
+| 6 | Rejection trigger | No closed pin or engulfing bar closing back inside the band. Doji is not accepted |
+| 7 | Volume veto **(most often skipped)** | Trigger RVOL > 1.2 — a surge into the band is initiative, not exhaustion |
+| 8 | Stop valid | Stop < 0.8×ATR, inside the broker stops level, or spread > `MaxSpreadATRMult`×ATR |
+| 9 | Risk budget | Daily stop hit (−2R or 2 losses, **all symbols**), open risk would exceed 3R, 3 session trades taken, 2 consecutive losses on this symbol, or a position already open |
+
+### Install and run
+
+1. Copy `Experts/S1_VWAP_BandFade_EA.mq5` into `MQL5/Experts/` in your terminal's data folder and compile (F7).
+2. Attach **one instance per symbol**, each on that symbol's **M5 chart**. Cross-symbol state (the −2R daily stop, the 3R portfolio ceiling) is shared automatically through terminal global variables.
+3. Leave `InpExecute = false`. It ships in shadow mode by design (directive D5) and stays there until the four conditions in §6 of the compliance doc are met.
+
+### Per-symbol settings
+
+| Symbol | `InpVWAPAnchor` | `InpAnchorSydneyHour` | `InpMaxSpreadATRMult` |
+|---|---|---|---|
+| US100 / US30 / US500 | `ANCHOR_BROKER_DAY` | — | 0.15 |
+| XAUUSD | `ANCHOR_SYDNEY_FIXED` | 10 | 0.15 |
+| BTCUSD / ETHUSD | `ANCHOR_SYDNEY_FIXED` | 10 | 0.25 |
+
+The crypto and gold 10:00 anchor is an **operator decision, not a book rule** — journal it so it can be tested against alternatives later.
+
+### Key inputs
+
+| Input | Default | Notes |
+|---|---|---|
+| `InpExecute` | **false** | Shadow mode. Identical code path; the broker call becomes a journal write |
+| `InpRiskPercent` | 0.5 | Hard-clamped at 1.0. Halved automatically during DST crossover weeks |
+| `InpDailyStopR` / `InpDailyStopLosses` | 2.0 / 2 | Global kill switch across every instance; persists across restarts |
+| `InpMaxOpenRiskR` | 3.0 | Portfolio ceiling, computed from live resting stops |
+| `InpStopRule` | `STOP_BOOK_FURTHER` | Book Ch.7 r7. `STOP_SPEC_MAX` reproduces the spec's literal `max()` — see compliance §4.2 |
+| `InpUseGMTForSydney` | true | Sydney derived from `TimeGMT()` with AEST/AEDT computed from the Australian rules |
+| `InpNewsGateEnabled` | true | Disabling it makes gate 1 **FAIL**, not pass — it cannot be left off by accident |
+| `InpJournalEnabled` | true | One CSV row per bar, per direction, including no-trades (directive D7) |
+| `InpTelegramEnabled` | false | Needs `https://api.telegram.org` whitelisted in Tools → Options → Expert Advisors |
+
+### Journal
+
+`MQL5/Files/S1_Journal/S1_YYYY-MM-DD.csv`, one file per Sydney trading day. Every row carries all nine gate verdicts with their `observed` values, the first blocking gate, and the Ch.7 journaling fields (ADX at entry, band touched, rejection type, volume behaviour and kind, distance-to-VWAP in R, result in R, time in trade, intended vs actual risk). In shadow mode this file is the only product — which is the point.
+
+> ⚠️ **Backtesting caveat.** If your terminal's economic calendar has no data in the Strategy Tester, gate 1 fails on every bar and the backtest takes zero trades. That is directive D3 working correctly. Sync the calendar in the live terminal first, or disable the news gate **for backtests only**.
+
+---
+
 ## US30_TrendPullback_EA.mq5
 
 Multi-timeframe trend-pullback EA for US30 (Dow Jones CFD). D1 sets the bias, H4 arms a pullback setup, H1 triggers the entry. Targets 2–3 trades/week, one position at a time, with hard daily-loss and max-drawdown halts. Full rules: [`docs/mt5-ea/US30_EA_SPEC.md`](../docs/mt5-ea/US30_EA_SPEC.md).
